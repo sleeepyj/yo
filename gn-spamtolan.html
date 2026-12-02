@@ -850,7 +850,7 @@ async function listZones() {
         const response = await fetch(zonesURL+"?t="+Date.now());
         const json = await response.json();
         zones = json;
-        zones[0].featured = true; // always gonna be the discord
+        zones[0].featured = true;
         await Promise.all([fetchPopularity("year"), fetchPopularity("month"), fetchPopularity("week"), fetchPopularity("day")]);
         sortZones();
         try {
@@ -865,8 +865,10 @@ async function listZones() {
                         window.open(zone.url, "_blank");
                     } else {
                         const url = zone.url.replace("{COVER_URL}", coverURL).replace("{HTML_URL}", htmlURL);
+                        const baseHref = url.substring(0, url.lastIndexOf('/') + 1);
                         fetch(url+"?t="+Date.now()).then(response => response.text()).then(html => {
-                            document.documentElement.innerHTML = html;
+                            const injected = html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`);
+                            document.documentElement.innerHTML = injected;
                             document.documentElement.querySelectorAll('script').forEach(oldScript => {
                                 const newScript = document.createElement('script');
                                 if (oldScript.src) {
@@ -1077,14 +1079,16 @@ function openZone(file) {
         window.open(file.url, "_blank");
     } else {
         const url = file.url.replace("{COVER_URL}", coverURL).replace("{HTML_URL}", htmlURL);
+        const baseHref = url.substring(0, url.lastIndexOf('/') + 1);
         fetch(url+"?t="+Date.now()).then(response => response.text()).then(html => {
+            const injected = html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`);
             if (zoneFrame.contentDocument === null) {
                 zoneFrame = document.createElement("iframe");
                 zoneFrame.id = "zoneFrame";
                 zoneViewer.appendChild(zoneFrame);
             }
             zoneFrame.contentDocument.open();
-            zoneFrame.contentDocument.write(html);
+            zoneFrame.contentDocument.write(injected);
             zoneFrame.contentDocument.close();
             document.getElementById('zoneName').textContent = file.name;
             document.getElementById('zoneId').textContent = file.id;
@@ -1106,10 +1110,12 @@ function openZone(file) {
 function aboutBlank() {
     const newWindow = window.open("about:blank", "_blank");
     let zone = zones.find(zone => zone.id + '' === document.getElementById('zoneId').textContent).url.replace("{COVER_URL}", coverURL).replace("{HTML_URL}", htmlURL);
+    const baseHref = zone.substring(0, zone.lastIndexOf('/') + 1);
     fetch(zone+"?t="+Date.now()).then(response => response.text()).then(html => {
+        const injected = html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`);
         if (newWindow) {
             newWindow.document.open();
-            newWindow.document.write(html);
+            newWindow.document.write(injected);
             newWindow.document.close();
         }
     })
@@ -1206,21 +1212,13 @@ async function saveData() {
             return;
           }
           const transaction = db.transaction(storeNames, "readonly");
-          const storePromises = [];
-          for (const storeName of storeNames) {
-            result.indexedDB[dbInfo.name][storeName] = [];
-            const store = transaction.objectStore(storeName);
-            const getAllRequest = store.getAll();
-            const p = new Promise((res, rej) => {
-              getAllRequest.onsuccess = () => {
-                result.indexedDB[dbInfo.name][storeName] = sanitizeData(getAllRequest.result, 1000, 100);
-                res();
-              };
-              getAllRequest.onerror = () => rej(getAllRequest.error);
-            });
-            storePromises.push(p);
-          }
-          Promise.all(storePromises).then(() => resolve());
+          const store = transaction.objectStore(storeNames[0]);
+          const getAllRequest = store.getAll();
+          getAllRequest.onsuccess = () => {
+            result.indexedDB[dbInfo.name][storeNames[0]] = sanitizeData(getAllRequest.result, 1000, 100);
+            resolve();
+          };
+          getAllRequest.onerror = () => reject(getAllRequest.error);
         };
       });
     }
@@ -1330,7 +1328,7 @@ async function saveData() {
           if (data.caches) {
             for (const cacheName in data.caches) {
               const cache = await caches.open(cacheName);
-              await cache.keys().then(keys => Promise.all(keys.map(k => cache.delete(k)))); // clear existing
+              await cache.keys().then(keys => Promise.all(keys.map(k => cache.delete(k))));
         
               for (const entry of data.caches[cacheName]) {
                 let responseBody;
@@ -1613,7 +1611,5 @@ HTMLCanvasElement.prototype.toDataURL = function (...args) {
     <script>
       navigator.serviceWorker.register(location.protocol + '//' + location.hostname + '/sw.js')
     </script>
-	<script src="https://cdn.jsdelivr.net/gh/username/repo/script.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/username/repo/style.css">   
 </body>
-</html>
+</html>   
